@@ -1,0 +1,38 @@
+-- Resalta a todos los jugadores (en TU juego).
+-- Puedes modificarlo para equipos, distancia, etc.
+
+local Players = game:GetService("Players")
+local localPlayer = Players.LocalPlayer
+
+local function addHighlightToCharacter(character)
+	-- Evita duplicados
+	if character:FindFirstChild("PlayerHighlight") then return end
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "PlayerHighlight"
+	highlight.Adornee = character
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop -- visible aunque esté detrás de objetos
+	highlight.FillTransparency = 0.6
+	highlight.OutlineTransparency = 0
+	highlight.Parent = character
+end
+
+local function onPlayerAdded(player)
+	if player == localPlayer then return end
+
+	player.CharacterAdded:Connect(function(character)
+		addHighlightToCharacter(character)
+	end)
+
+	-- Si ya tiene character cargado
+	if player.Character then
+		addHighlightToCharacter(player.Character)
+	end
+end
+
+-- Para los que ya están
+for _, p in ipairs(Players:GetPlayers()) do
+	onPlayerAdded(p)
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
