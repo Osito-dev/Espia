@@ -1,0 +1,97 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local localPlayer = Players.LocalPlayer
+local tracked = {}
+
+local function removeTag(player)
+	if tracked[player] then
+		if tracked[player].billboard then
+			tracked[player].billboard:Destroy()
+		end
+		tracked[player] = nil
+	end
+end
+
+local function createTag(player, character)
+	if player == localPlayer then return end
+	
+	local head = character:FindFirstChild("Head")
+	local humanoidRootPart = character:FindFirstChild("HumanoidRootPart")
+	if not head or not humanoidRootPart then return end
+	
+	removeTag(player)
+	
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "NameDistanceESP"
+	billboard.Adornee = head
+	billboard.Size = UDim2.new(0, 200, 0, 50)
+	billboard.StudsOffset = Vector3.new(0, 2.5, 0)
+	billboard.AlwaysOnTop = true
+	billboard.MaxDistance = 10000
+	billboard.Parent = head
+	
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.TextScaled = true
+	label.Font = Enum.Font.SourceSansBold
+	label.TextStrokeTransparency = 0
+	label.TextColor3 = Color3.fromRGB(255, 255, 255)
+	label.Text = player.Name
+	label.Parent = billboard
+	
+	tracked[player] = {
+		billboard = billboard,
+		label = label,
+		character = character,
+		root = humanoidRootPart
+	}
+end
+
+local function setupCharacter(player, character)
+	character:WaitForChild("Head", 5)
+	character:WaitForChild("HumanoidRootPart", 5)
+	createTag(player, character)
+end
+
+local function setupPlayer(player)
+	if player == localPlayer then return end
+	
+	if player.Character then
+		setupCharacter(player, player.Character)
+	end
+	
+	player.CharacterAdded:Connect(function(character)
+		task.wait(0.5)
+		setupCharacter(player, character)
+	end)
+	
+	player.CharacterRemoving:Connect(function()
+		removeTag(player)
+	end)
+end
+
+for _, player in ipairs(Players:GetPlayers()) do
+	setupPlayer(player)
+end
+
+Players.PlayerAdded:Connect(setupPlayer)
+Players.PlayerRemoving:Connect(removeTag)
+
+RunService.RenderStepped:Connect(function()
+	local myCharacter = localPlayer.Character
+	if not myCharacter then return end
+	
+	local myRoot = myCharacter:FindFirstChild("HumanoidRootPart")
+	if not myRoot then return end
+	
+	for player, info in pairs(tracked) do
+		if info.character and info.character.Parent and info.root and info.label then
+			local distance = (myRoot.Position - info.root.Position).Magnitude
+			info.label.Text = player.Name .. "\n[" .. math.floor(distance) .. " studs]"
+		else
+			removeTag(player)
+		end
+	end
+end)
