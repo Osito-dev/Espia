@@ -1,0 +1,26 @@
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+local noclip = true
+
+local function setNoclip(character)
+	for _, obj in ipairs(character:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			obj.CanCollide = not noclip
+		end
+	end
+end
+
+local function onCharacterAdded(character)
+	character:WaitForChild("Humanoid")
+	game:GetService("RunService").Stepped:Connect(function()
+		if noclip and character then
+			setNoclip(character)
+		end
+	end)
+end
+
+if player.Character then
+	onCharacterAdded(player.Character)
+end
+
+player.CharacterAdded:Connect(onCharacterAdded)
