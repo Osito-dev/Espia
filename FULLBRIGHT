@@ -1,0 +1,27 @@
+local Lighting = game:GetService("Lighting")
+
+Lighting.Brightness = 5
+Lighting.ClockTime = 14 -- Hora del día (2 PM)
+Lighting.FogEnd = 100000
+Lighting.GlobalShadows = false
+Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+
+Lighting:GetPropertyChangedSignal("Brightness"):Connect(function()
+    Lighting.Brightness = 5
+end)
+
+Lighting:GetPropertyChangedSignal("ClockTime"):Connect(function()
+    Lighting.ClockTime = 14
+end)
+
+Lighting:GetPropertyChangedSignal("FogEnd"):Connect(function()
+    Lighting.FogEnd = 100000
+end)
+
+Lighting:GetPropertyChangedSignal("GlobalShadows"):Connect(function()
+    Lighting.GlobalShadows = false
+end)
+
+Lighting:GetPropertyChangedSignal("OutdoorAmbient"):Connect(function()
+    Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+end)
