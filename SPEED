@@ -1,0 +1,394 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Detener ejecuciones anteriores
+if _G.SpeedMenuV3Stop then
+    _G.SpeedMenuV3Stop()
+end
+
+if _G.SpeedMenuV2Stop then
+    _G.SpeedMenuV2Stop()
+end
+
+local oldGui = playerGui:FindFirstChild("SpeedMenu")
+if oldGui then
+    oldGui:Destroy()
+end
+
+local MIN_SPEED = 1
+local MAX_SPEED = 100
+
+local enabled = false
+local running = true
+local currentSpeed = 100
+
+local humanoid
+local originalSpeed = nil
+local speedConnection
+local connections = {}
+
+local function connect(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(connections, connection)
+    return connection
+end
+
+local function disconnectSpeed()
+    if speedConnection then
+        speedConnection:Disconnect()
+        speedConnection = nil
+    end
+end
+
+local function normalizeSpeed(value)
+    local n = tonumber(value)
+    if not n then return nil end
+    if n ~= n or n == math.huge or n == -math.huge then
+        return nil
+    end
+    return math.clamp(math.floor(n + 0.5), MIN_SPEED, MAX_SPEED)
+end
+
+--========================================
+-- GUI
+--========================================
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SpeedMenu"
+gui.ResetOnSpawn = false
+gui.Parent = playerGui
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 260, 0, 205)
+frame.Position = UDim2.new(0.5, -130, 0.4, -100)
+frame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Parent = gui
+
+Instance.new("UICorner", frame).CornerRadius =
+    UDim.new(0, 12)
+
+local function makeText(name, text, position, size, fontSize)
+    local label = Instance.new("TextLabel")
+    label.Name = name
+    label.Position = position
+    label.Size = size
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(225, 225, 235)
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = fontSize
+    label.Parent = frame
+    return label
+end
+
+local title = makeText(
+    "Title",
+    "Velocidad del Personaje",
+    UDim2.new(0, 8, 0, 8),
+    UDim2.new(1, -50, 0, 30),
+    17
+)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Active = true
+
+local speedLabel = makeText(
+    "SpeedLabel",
+    "Velocidad: --",
+    UDim2.new(0, 8, 0, 44),
+    UDim2.new(1, -16, 0, 35),
+    24
+)
+
+local function makeButton(text, pos, size, color)
+    local button = Instance.new("TextButton")
+    button.Position = pos
+    button.Size = size
+    button.BackgroundColor3 = color
+    button.BorderSizePixel = 0
+    button.Text = text
+    button.TextColor3 = Color3.new(1, 1, 1)
+    button.TextSize = 17
+    button.Font = Enum.Font.GothamBold
+    button.Parent = frame
+    Instance.new("UICorner", button).CornerRadius =
+        UDim.new(0, 8)
+    return button
+end
+
+local closeButton = makeButton(
+    "X",
+    UDim2.new(1, -38, 0, 8),
+    UDim2.new(0, 30, 0, 30),
+    Color3.fromRGB(190, 55, 65)
+)
+
+local speedBox = Instance.new("TextBox")
+speedBox.Position = UDim2.new(0, 10, 0, 88)
+speedBox.Size = UDim2.new(0, 155, 0, 40)
+speedBox.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+speedBox.TextColor3 = Color3.new(1, 1, 1)
+speedBox.Font = Enum.Font.Gotham
+speedBox.TextSize = 20
+speedBox.Text = tostring(currentSpeed)
+speedBox.ClearTextOnFocus = false
+speedBox.Parent = frame
+Instance.new("UICorner", speedBox).CornerRadius =
+    UDim.new(0, 8)
+
+local toggleButton = makeButton(
+    "OFF",
+    UDim2.new(0, 175, 0, 88),
+    UDim2.new(0, 75, 0, 40),
+    Color3.fromRGB(190, 60, 65)
+)
+
+local minusButton = makeButton(
+    "-10",
+    UDim2.new(0, 10, 0, 138),
+    UDim2.new(0, 115, 0, 42),
+    Color3.fromRGB(200, 60, 60)
+)
+
+local plusButton = makeButton(
+    "+10",
+    UDim2.new(0, 135, 0, 138),
+    UDim2.new(0, 115, 0, 42),
+    Color3.fromRGB(60, 180, 80)
+)
+
+local statusLabel = makeText(
+    "Status",
+    "OFF: velocidad controlada por el juego",
+    UDim2.new(0, 8, 0, 185),
+    UDim2.new(1, -16, 0, 16),
+    10
+)
+statusLabel.TextColor3 =
+    Color3.fromRGB(175, 175, 190)
+
+--========================================
+-- SPEED CONTROL
+--========================================
+
+local function applySpeed()
+    if running and enabled and humanoid
+        and humanoid.Parent
+        and humanoid.WalkSpeed ~= currentSpeed then
+        humanoid.WalkSpeed = currentSpeed
+    end
+end
+
+local function refreshGUI()
+    if enabled then
+        speedLabel.Text = "Velocidad: " .. currentSpeed
+        speedLabel.TextColor3 =
+            Color3.fromRGB(100, 255, 180)
+        toggleButton.Text = "ON"
+        toggleButton.BackgroundColor3 =
+            Color3.fromRGB(40, 170, 90)
+        statusLabel.Text = "ON: velocidad automatica"
+    else
+        speedLabel.Text = "Velocidad: " ..
+            (humanoid and
+            string.format("%.1f", humanoid.WalkSpeed)
+            or "--")
+        speedLabel.TextColor3 =
+            Color3.fromRGB(180, 180, 190)
+        toggleButton.Text = "OFF"
+        toggleButton.BackgroundColor3 =
+            Color3.fromRGB(190, 60, 65)
+        statusLabel.Text = "OFF: velocidad del juego"
+    end
+
+    if not speedBox:IsFocused() then
+        speedBox.Text = tostring(currentSpeed)
+    end
+end
+
+local function setEnabled(value)
+    if enabled == value then return end
+
+    enabled = value
+
+    if enabled then
+        if humanoid then
+            originalSpeed = humanoid.WalkSpeed
+        end
+        applySpeed()
+    else
+        if humanoid and humanoid.Parent
+            and originalSpeed ~= nil then
+            humanoid.WalkSpeed = originalSpeed
+        end
+        originalSpeed = nil
+    end
+
+    refreshGUI()
+end
+
+local function updateSpeed(value)
+    local speed = normalizeSpeed(value)
+    if not speed then
+        refreshGUI()
+        return
+    end
+
+    currentSpeed = speed
+    applySpeed()
+    refreshGUI()
+end
+
+local function bindCharacter(character)
+    disconnectSpeed()
+    local h = character:WaitForChild("Humanoid", 10)
+    if not running or player.Character ~= character or not h then
+        return
+    end
+
+    humanoid = h
+    originalSpeed = h.WalkSpeed
+
+    speedConnection =
+        h:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+            if not running or humanoid ~= h then return end
+            if enabled then
+                applySpeed()
+            else
+                refreshGUI()
+            end
+        end)
+
+    applySpeed()
+    refreshGUI()
+end
+
+--========================================
+-- BUTTON EVENTS
+--========================================
+
+connect(toggleButton.MouseButton1Click, function()
+    setEnabled(not enabled)
+end)
+
+connect(minusButton.MouseButton1Click, function()
+    updateSpeed(currentSpeed - 10)
+end)
+
+connect(plusButton.MouseButton1Click, function()
+    updateSpeed(currentSpeed + 10)
+end)
+
+-- Aplicar automaticamente al cambiar texto
+connect(speedBox.FocusLost, function()
+    updateSpeed(speedBox.Text)
+end)
+
+connect(speedBox:GetPropertyChangedSignal("Text"), function()
+    if speedBox:IsFocused() then
+        local speed = normalizeSpeed(speedBox.Text)
+        if speed then
+            currentSpeed = speed
+            applySpeed()
+            if enabled then
+                speedLabel.Text = "Velocidad: " .. currentSpeed
+            end
+        end
+    end
+end)
+
+connect(player.CharacterAdded, bindCharacter)
+
+--========================================
+-- DRAG MENU
+--========================================
+
+local dragging = false
+local dragStart
+local startPos
+local dragInput
+
+connect(title.InputBegan, function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = frame.Position
+        dragInput = input
+    end
+end)
+
+connect(UIS.InputChanged, function(input)
+    if not dragging then return end
+
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input == dragInput then
+
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+connect(UIS.InputEnded, function(input)
+    if input == dragInput
+        or (input.UserInputType ==
+            Enum.UserInputType.MouseButton1) then
+        dragging = false
+        dragInput = nil
+    end
+end)
+
+--========================================
+-- CLOSE AND CLEANUP
+--========================================
+
+local function stop()
+    if not running then return end
+    setEnabled(false)
+    running = false
+    disconnectSpeed()
+
+    for _, connection in ipairs(connections) do
+        connection:Disconnect()
+    end
+
+    if gui.Parent then
+        gui:Destroy()
+    end
+end
+
+_G.SpeedMenuV3Stop = stop
+
+connect(closeButton.MouseButton1Click, stop)
+
+--========================================
+-- KEEP SPEED ACTIVE
+--========================================
+
+task.spawn(function()
+    while running do
+        applySpeed()
+        task.wait(0.15)
+    end
+end)
+
+if player.Character then
+    task.spawn(bindCharacter, player.Character)
+else
+    task.spawn(function()
+        bindCharacter(player.CharacterAdded:Wait())
+    end)
+end
+
+refreshGUI()
+
+print("SPEED MENU V3 ACTIVADO")
