@@ -1,0 +1,449 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+--========================================
+-- CONTAR MENUS EXISTENTES
+--========================================
+
+local menuCount = 0
+
+for _, gui in ipairs(playerGui:GetChildren()) do
+    if gui:IsA("ScreenGui") and
+       gui.Name:match("^TeleportMenu_") then
+        menuCount += 1
+    end
+end
+
+--========================================
+-- CREAR GUI
+--========================================
+
+local screenGui = Instance.new("ScreenGui")
+
+screenGui.Name = "TeleportMenu_" ..
+    HttpService:GenerateGUID(false)
+
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+--========================================
+-- MARCO PRINCIPAL
+--========================================
+
+local frame = Instance.new("Frame")
+
+frame.Name = "MainFrame"
+frame.Size = UDim2.new(0, 270, 0, 220)
+frame.AnchorPoint = Vector2.new(1, 0)
+
+local camera = workspace.CurrentCamera
+local viewport = camera and camera.ViewportSize
+    or Vector2.new(1280, 720)
+
+local rows = math.max(
+    1,
+    math.floor((viewport.Y - 20) / 230)
+)
+
+local columns = math.max(
+    1,
+    math.floor((viewport.X - 20) / 280)
+)
+
+local row = menuCount % rows
+local column = math.floor(menuCount / rows) % columns
+
+local layer = math.floor(
+    menuCount / (rows * columns)
+) % 4
+
+local offset = layer * 18
+
+frame.Position = UDim2.new(
+    1,
+    -10 - column * 280 - offset,
+    0,
+    10 + row * 230 + offset
+)
+
+frame.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = frame
+
+--========================================
+-- TITULO
+--========================================
+
+local title = Instance.new("TextLabel")
+
+title.Name = "Title"
+title.Size = UDim2.new(1, -55, 0, 35)
+title.Position = UDim2.new(0, 12, 0, 5)
+title.BackgroundTransparency = 1
+
+title.Text = "TELETRANSPORTE"
+title.TextColor3 = Color3.fromRGB(240, 240, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextXAlignment = Enum.TextXAlignment.Left
+
+title.Active = true
+title.Parent = frame
+
+--========================================
+-- BOTON CERRAR
+--========================================
+
+local closeButton = Instance.new("TextButton")
+
+closeButton.Name = "CloseButton"
+closeButton.Size = UDim2.new(0, 30, 0, 30)
+closeButton.Position = UDim2.new(1, -38, 0, 7)
+
+closeButton.BackgroundColor3 = Color3.fromRGB(190, 55, 65)
+closeButton.Text = "X"
+closeButton.TextColor3 = Color3.new(1, 1, 1)
+closeButton.Font = Enum.Font.GothamBold
+closeButton.TextSize = 14
+closeButton.BorderSizePixel = 0
+
+closeButton.Parent = frame
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 7)
+closeCorner.Parent = closeButton
+
+closeButton.MouseButton1Click:Connect(function()
+    screenGui:Destroy()
+end)
+
+--========================================
+-- CASILLAS X Y Z
+--========================================
+
+local function createInput(axis, yPosition)
+
+    local label = Instance.new("TextLabel")
+
+    label.Size = UDim2.new(0, 45, 0, 35)
+    label.Position = UDim2.new(0, 15, 0, yPosition)
+
+    label.BackgroundTransparency = 1
+    label.Text = axis .. ":"
+    label.TextColor3 = Color3.fromRGB(220, 220, 240)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 15
+    label.TextXAlignment = Enum.TextXAlignment.Left
+
+    label.Parent = frame
+
+    local input = Instance.new("TextBox")
+
+    input.Name = "Input" .. axis
+    input.Size = UDim2.new(1, -90, 0, 35)
+    input.Position = UDim2.new(0, 75, 0, yPosition)
+
+    input.BackgroundColor3 = Color3.fromRGB(43, 43, 55)
+    input.BorderSizePixel = 0
+
+    input.Text = "0"
+    input.PlaceholderText = "Coordenada " .. axis
+
+    input.TextColor3 = Color3.fromRGB(255, 255, 255)
+    input.Font = Enum.Font.Gotham
+    input.TextSize = 15
+    input.TextXAlignment = Enum.TextXAlignment.Center
+    input.ClearTextOnFocus = false
+
+    input.Parent = frame
+
+    local inputCorner = Instance.new("UICorner")
+    inputCorner.CornerRadius = UDim.new(0, 8)
+    inputCorner.Parent = input
+
+    return input
+end
+
+local inputX = createInput("X", 45)
+local inputY = createInput("Y", 85)
+local inputZ = createInput("Z", 125)
+
+--========================================
+-- BOTON CC (COPY COORDS)
+--========================================
+
+local copyButton = Instance.new("TextButton")
+
+copyButton.Name = "CopyCoordsButton"
+
+-- Botón pequeño sin agrandar el menú
+copyButton.Size = UDim2.new(0, 42, 0, 38)
+copyButton.Position = UDim2.new(0, 15, 0, 173)
+
+copyButton.BackgroundColor3 = Color3.fromRGB(43, 43, 55)
+copyButton.BorderSizePixel = 0
+
+copyButton.Text = "CC"
+copyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+copyButton.Font = Enum.Font.GothamBold
+copyButton.TextSize = 13
+
+copyButton.Parent = frame
+
+local copyCorner = Instance.new("UICorner")
+copyCorner.CornerRadius = UDim.new(0, 8)
+copyCorner.Parent = copyButton
+
+--========================================
+-- FUNCION COPY COORDS
+--========================================
+
+local copyVersion = 0
+
+local function showCopyStatus(message)
+
+    copyVersion += 1
+    local version = copyVersion
+
+    copyButton.Text = message
+
+    task.delay(1.2, function()
+        if version == copyVersion and copyButton.Parent then
+            copyButton.Text = "CC"
+        end
+    end)
+end
+
+copyButton.MouseButton1Click:Connect(function()
+
+    local character = player.Character
+
+    if not character then
+        showCopyStatus("!")
+        return
+    end
+
+    local hrp = character:FindFirstChild("HumanoidRootPart")
+
+    if not hrp then
+        showCopyStatus("!")
+        return
+    end
+
+    local pos = hrp.Position
+
+    -- Colocar coordenadas actuales en las casillas
+    inputX.Text = string.format("%.2f", pos.X)
+    inputY.Text = string.format("%.2f", pos.Y)
+    inputZ.Text = string.format("%.2f", pos.Z)
+
+    -- Texto para copiar
+    local coordsText = string.format(
+        "%.2f, %.2f, %.2f",
+        pos.X,
+        pos.Y,
+        pos.Z
+    )
+
+    -- Copiar al portapapeles si está disponible
+    local clipboardFunction = setclipboard
+
+    if type(clipboardFunction) == "function" then
+        pcall(function()
+            clipboardFunction(coordsText)
+        end)
+    end
+
+    -- Confirmación
+    showCopyStatus("✓")
+
+end)
+
+--========================================
+-- BOTON TELETRANSPORTAR
+--========================================
+
+local teleportButton = Instance.new("TextButton")
+
+teleportButton.Name = "TeleportButton"
+
+-- Más corto para dejar espacio al botón CC
+teleportButton.Size = UDim2.new(0, 191, 0, 38)
+teleportButton.Position = UDim2.new(0, 64, 0, 173)
+
+teleportButton.BackgroundColor3 = Color3.fromRGB(75, 90, 220)
+teleportButton.BorderSizePixel = 0
+
+teleportButton.Text = "TELETRANSPORTAR"
+teleportButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+teleportButton.Font = Enum.Font.GothamBold
+teleportButton.TextSize = 13
+
+teleportButton.Parent = frame
+
+local buttonCorner = Instance.new("UICorner")
+buttonCorner.CornerRadius = UDim.new(0, 8)
+buttonCorner.Parent = teleportButton
+
+--========================================
+-- FUNCION TELETRANSPORTE
+--========================================
+
+local statusVersion = 0
+
+local function showStatus(message, duration)
+
+    statusVersion += 1
+    local version = statusVersion
+
+    teleportButton.Text = message
+
+    task.delay(duration, function()
+
+        if version == statusVersion
+        and teleportButton.Parent then
+
+            teleportButton.Text = "TELETRANSPORTAR"
+
+        end
+    end)
+end
+
+teleportButton.MouseButton1Click:Connect(function()
+
+    local x = tonumber(inputX.Text)
+    local y = tonumber(inputY.Text)
+    local z = tonumber(inputZ.Text)
+
+    if not x or not y or not z then
+        showStatus("COORDENADAS INVALIDAS", 2)
+        return
+    end
+
+    if x ~= x or y ~= y or z ~= z
+    or math.abs(x) > 1000000
+    or math.abs(y) > 1000000
+    or math.abs(z) > 1000000 then
+
+        showStatus("COORDENADAS INVALIDAS", 2)
+        return
+    end
+
+    local character = player.Character
+
+    if not character then
+        showStatus("SIN PERSONAJE", 2)
+        return
+    end
+
+    local hrp = character:FindFirstChild("HumanoidRootPart")
+
+    if not hrp then
+        showStatus("PERSONAJE NO DISPONIBLE", 2)
+        return
+    end
+
+    character:PivotTo(CFrame.new(x, y, z))
+
+    showStatus("TELETRANSPORTADO!", 1.5)
+
+end)
+
+--========================================
+-- MOVER EL MENU
+-- PC Y CELULAR
+--========================================
+
+local dragging = false
+local dragStart
+local startPos
+local activeTouch
+
+title.InputBegan:Connect(function(input)
+
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+
+        dragging = true
+        dragStart = input.Position
+        startPos = frame.Position
+
+        if input.UserInputType == Enum.UserInputType.Touch then
+            activeTouch = input
+        end
+
+    end
+end)
+
+local moveConnection
+
+moveConnection = UserInputService.InputChanged:Connect(function(input)
+
+    if not dragging then
+        return
+    end
+
+    local isMouse =
+        input.UserInputType == Enum.UserInputType.MouseMovement
+        and activeTouch == nil
+
+    local isTouch =
+        activeTouch ~= nil
+        and input == activeTouch
+
+    if isMouse or isTouch then
+
+        local delta = input.Position - dragStart
+
+        frame.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+
+    end
+end)
+
+local endConnection
+
+endConnection = UserInputService.InputEnded:Connect(function(input)
+
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    and activeTouch == nil then
+
+        dragging = false
+
+    elseif input == activeTouch then
+
+        dragging = false
+        activeTouch = nil
+
+    end
+end)
+
+-- Desconectar eventos cuando se cierre el menú
+screenGui.Destroying:Connect(function()
+
+    if moveConnection then
+        moveConnection:Disconnect()
+    end
+
+    if endConnection then
+        endConnection:Disconnect()
+    end
+
+end)
+
+--========================================
+-- FIN DEL SCRIPT
+--========================================
