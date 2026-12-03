@@ -1,0 +1,959 @@
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+--========================================
+-- DETENER VERSIONES ANTERIORES
+--========================================
+
+if type(_G.FullbrightMenuStop) == "function" then
+    pcall(_G.FullbrightMenuStop)
+end
+
+if type(_G.FullbrightV3Stop) == "function" then
+    pcall(_G.FullbrightV3Stop)
+end
+
+for _, name in ipairs({
+    "FullbrightMenuV4",
+    "FullbrightMenuV5"
+}) do
+    local old = playerGui:FindFirstChild(name)
+
+    if old then
+        old:Destroy()
+    end
+end
+
+--========================================
+-- CONFIGURACION
+--========================================
+
+local MIN_BRIGHTNESS = 0
+local MAX_BRIGHTNESS = 10
+
+local brightnessLevel = 3.0
+
+local enabled = false
+local running = true
+
+local originalLighting = nil
+
+local connections = {}
+local lightingConnections = {}
+
+local applying = false
+
+--========================================
+-- FUNCIONES AUXILIARES
+--========================================
+
+local function connect(signal, callback)
+
+    local connection = signal:Connect(callback)
+
+    table.insert(connections, connection)
+
+    return connection
+end
+
+local function disconnectLighting()
+
+    for _, connection in ipairs(lightingConnections) do
+
+        if connection.Connected then
+            connection:Disconnect()
+        end
+    end
+
+    table.clear(lightingConnections)
+end
+
+local function roundBrightness(value)
+
+    return math.floor(
+        math.clamp(
+            value,
+            MIN_BRIGHTNESS,
+            MAX_BRIGHTNESS
+        ) * 10 + 0.5
+    ) / 10
+end
+
+--========================================
+-- GUARDAR ILUMINACION ORIGINAL
+--========================================
+
+local function saveOriginalLighting()
+
+    return {
+
+        Brightness = Lighting.Brightness,
+
+        ClockTime = Lighting.ClockTime,
+
+        GlobalShadows = Lighting.GlobalShadows,
+
+        FogEnd = Lighting.FogEnd,
+
+        Ambient = Lighting.Ambient,
+
+        OutdoorAmbient = Lighting.OutdoorAmbient
+
+    }
+end
+
+--========================================
+-- APLICAR FULLBRIGHT
+--========================================
+
+local function applyFullbright()
+
+    if not running or not enabled then
+        return
+    end
+
+    if applying then
+        return
+    end
+
+    applying = true
+
+    local ambientLevel = math.clamp(
+        brightnessLevel / 3,
+        0,
+        1
+    )
+
+    local ambientValue = math.floor(
+        ambientLevel * 255 + 0.5
+    )
+
+    local ambientColor = Color3.fromRGB(
+        ambientValue,
+        ambientValue,
+        ambientValue
+    )
+
+    Lighting.Brightness = brightnessLevel
+
+    Lighting.ClockTime = 14
+
+    Lighting.GlobalShadows = false
+
+    Lighting.FogEnd = 100000
+
+    Lighting.Ambient = ambientColor
+
+    Lighting.OutdoorAmbient = ambientColor
+
+    applying = false
+end
+
+--========================================
+-- RESTAURAR ILUMINACION
+--========================================
+
+local function restoreLighting()
+
+    if not originalLighting then
+        return
+    end
+
+    Lighting.Brightness =
+        originalLighting.Brightness
+
+    Lighting.ClockTime =
+        originalLighting.ClockTime
+
+    Lighting.GlobalShadows =
+        originalLighting.GlobalShadows
+
+    Lighting.FogEnd =
+        originalLighting.FogEnd
+
+    Lighting.Ambient =
+        originalLighting.Ambient
+
+    Lighting.OutdoorAmbient =
+        originalLighting.OutdoorAmbient
+
+    originalLighting = nil
+end
+
+--========================================
+-- DETECTAR CAMBIOS DE ILUMINACION
+--========================================
+
+local properties = {
+
+    "Brightness",
+
+    "ClockTime",
+
+    "GlobalShadows",
+
+    "FogEnd",
+
+    "Ambient",
+
+    "OutdoorAmbient"
+
+}
+
+local function monitorLighting()
+
+    disconnectLighting()
+
+    for _, property in ipairs(properties) do
+
+        local connection =
+            Lighting:GetPropertyChangedSignal(
+                property
+            ):Connect(function()
+
+                if enabled and running and not applying then
+
+                    applyFullbright()
+
+                end
+
+            end)
+
+        table.insert(
+            lightingConnections,
+            connection
+        )
+    end
+end
+
+--========================================
+-- CREAR GUI
+--========================================
+
+local gui = Instance.new("ScreenGui")
+
+gui.Name = "FullbrightMenuV5"
+
+gui.ResetOnSpawn = false
+
+gui.DisplayOrder = 9999
+
+gui.ZIndexBehavior =
+    Enum.ZIndexBehavior.Sibling
+
+gui.Parent = playerGui
+
+--========================================
+-- FRAME PRINCIPAL
+--========================================
+
+local frame = Instance.new("Frame")
+
+frame.Size = UDim2.fromOffset(250, 210)
+
+frame.Position = UDim2.new(
+    0.5,
+    -125,
+    0.4,
+    -105
+)
+
+frame.BackgroundColor3 =
+    Color3.fromRGB(30, 30, 35)
+
+frame.BorderSizePixel = 0
+
+frame.Active = true
+
+frame.Parent = gui
+
+Instance.new("UICorner", frame).CornerRadius =
+    UDim.new(0, 12)
+
+--========================================
+-- FUNCION PARA CREAR TEXTOS
+--========================================
+
+local function makeText(
+    text,
+    position,
+    size,
+    fontSize
+)
+
+    local label = Instance.new("TextLabel")
+
+    label.Position = position
+
+    label.Size = size
+
+    label.BackgroundTransparency = 1
+
+    label.Text = text
+
+    label.TextColor3 =
+        Color3.fromRGB(225, 225, 235)
+
+    label.Font = Enum.Font.GothamBold
+
+    label.TextSize = fontSize
+
+    label.Parent = frame
+
+    return label
+end
+
+--========================================
+-- TITULO
+--========================================
+
+local title = makeText(
+    "FULLBRIGHT",
+    UDim2.fromOffset(10, 7),
+    UDim2.new(1, -55, 0, 30),
+    17
+)
+
+title.TextXAlignment =
+    Enum.TextXAlignment.Left
+
+title.Active = true
+
+--========================================
+-- BOTON X
+--========================================
+
+local closeButton = Instance.new("TextButton")
+
+closeButton.Size = UDim2.fromOffset(30, 30)
+
+closeButton.Position = UDim2.new(
+    1,
+    -38,
+    0,
+    7
+)
+
+closeButton.BackgroundColor3 =
+    Color3.fromRGB(190, 55, 65)
+
+closeButton.Text = "X"
+
+closeButton.TextColor3 =
+    Color3.new(1, 1, 1)
+
+closeButton.Font = Enum.Font.GothamBold
+
+closeButton.TextSize = 15
+
+closeButton.Parent = frame
+
+Instance.new("UICorner", closeButton).CornerRadius =
+    UDim.new(0, 8)
+
+--========================================
+-- ETIQUETA DE BRILLO
+--========================================
+
+local brightnessLabel = makeText(
+    "Brillo: 3.0",
+    UDim2.fromOffset(10, 43),
+    UDim2.new(1, -20, 0, 30),
+    22
+)
+
+--========================================
+-- BOTON ON/OFF
+--========================================
+
+local toggleButton = Instance.new("TextButton")
+
+toggleButton.Size = UDim2.new(
+    1,
+    -20,
+    0,
+    34
+)
+
+toggleButton.Position =
+    UDim2.fromOffset(10, 77)
+
+toggleButton.BackgroundColor3 =
+    Color3.fromRGB(190, 60, 65)
+
+toggleButton.Text = "OFF"
+
+toggleButton.TextColor3 =
+    Color3.new(1, 1, 1)
+
+toggleButton.Font = Enum.Font.GothamBold
+
+toggleButton.TextSize = 16
+
+toggleButton.Parent = frame
+
+Instance.new("UICorner", toggleButton).CornerRadius =
+    UDim.new(0, 8)
+
+--========================================
+-- TEXTO DEL SLIDER
+--========================================
+
+local sliderLabel = makeText(
+    "Nivel de brillo: 3.0 / 10",
+    UDim2.fromOffset(10, 119),
+    UDim2.new(1, -20, 0, 22),
+    12
+)
+
+sliderLabel.TextColor3 =
+    Color3.fromRGB(190, 190, 205)
+
+--========================================
+-- SLIDER FONDO
+--========================================
+
+local sliderTrack = Instance.new("Frame")
+
+sliderTrack.Size = UDim2.new(
+    1,
+    -30,
+    0,
+    8
+)
+
+sliderTrack.Position =
+    UDim2.fromOffset(15, 153)
+
+sliderTrack.BackgroundColor3 =
+    Color3.fromRGB(65, 65, 75)
+
+sliderTrack.BorderSizePixel = 0
+
+sliderTrack.Active = true
+
+sliderTrack.Parent = frame
+
+Instance.new("UICorner", sliderTrack).CornerRadius =
+    UDim.new(1, 0)
+
+--========================================
+-- SLIDER RELLENO
+--========================================
+
+local sliderFill = Instance.new("Frame")
+
+sliderFill.Size = UDim2.new(
+    brightnessLevel / MAX_BRIGHTNESS,
+    0,
+    1,
+    0
+)
+
+sliderFill.BackgroundColor3 =
+    Color3.fromRGB(160, 100, 255)
+
+sliderFill.BorderSizePixel = 0
+
+sliderFill.Parent = sliderTrack
+
+Instance.new("UICorner", sliderFill).CornerRadius =
+    UDim.new(1, 0)
+
+--========================================
+-- SLIDER CIRCULO
+--========================================
+
+local sliderKnob = Instance.new("Frame")
+
+sliderKnob.Size = UDim2.fromOffset(17, 17)
+
+sliderKnob.AnchorPoint =
+    Vector2.new(0.5, 0.5)
+
+sliderKnob.Position = UDim2.new(
+    brightnessLevel / MAX_BRIGHTNESS,
+    0,
+    0.5,
+    0
+)
+
+sliderKnob.BackgroundColor3 =
+    Color3.fromRGB(245, 245, 255)
+
+sliderKnob.BorderSizePixel = 0
+
+sliderKnob.Active = true
+
+sliderKnob.Parent = sliderTrack
+
+Instance.new("UICorner", sliderKnob).CornerRadius =
+    UDim.new(1, 0)
+
+--========================================
+-- ETIQUETAS MIN/MAX
+--========================================
+
+local minLabel = makeText(
+    "0",
+    UDim2.fromOffset(10, 169),
+    UDim2.fromOffset(40, 17),
+    11
+)
+
+minLabel.TextXAlignment =
+    Enum.TextXAlignment.Left
+
+local maxLabel = makeText(
+    "10",
+    UDim2.new(1, -40, 0, 169),
+    UDim2.fromOffset(30, 17),
+    11
+)
+
+maxLabel.TextXAlignment =
+    Enum.TextXAlignment.Right
+
+--========================================
+-- ESTADO
+--========================================
+
+local statusLabel = makeText(
+    "OFF: iluminacion del juego",
+    UDim2.fromOffset(10, 189),
+    UDim2.new(1, -20, 0, 17),
+    10
+)
+
+statusLabel.TextColor3 =
+    Color3.fromRGB(175, 175, 190)
+
+--========================================
+-- ACTUALIZAR SLIDER
+--========================================
+
+local function updateSlider()
+
+    local percent =
+        brightnessLevel / MAX_BRIGHTNESS
+
+    sliderFill.Size = UDim2.new(
+        percent,
+        0,
+        1,
+        0
+    )
+
+    sliderKnob.Position = UDim2.new(
+        percent,
+        0,
+        0.5,
+        0
+    )
+
+    sliderLabel.Text = string.format(
+        "Nivel de brillo: %.1f / 10",
+        brightnessLevel
+    )
+
+end
+
+--========================================
+-- ACTUALIZAR INTERFAZ
+--========================================
+
+local function refreshGUI()
+
+    if enabled then
+
+        brightnessLabel.Text = string.format(
+            "Brillo: %.1f",
+            brightnessLevel
+        )
+
+        brightnessLabel.TextColor3 =
+            Color3.fromRGB(100, 255, 180)
+
+        toggleButton.Text = "ON"
+
+        toggleButton.BackgroundColor3 =
+            Color3.fromRGB(40, 170, 90)
+
+        statusLabel.Text =
+            "ON: Fullbright automatico"
+
+    else
+
+        brightnessLabel.Text = string.format(
+            "Brillo: %.1f",
+            brightnessLevel
+        )
+
+        brightnessLabel.TextColor3 =
+            Color3.fromRGB(180, 180, 190)
+
+        toggleButton.Text = "OFF"
+
+        toggleButton.BackgroundColor3 =
+            Color3.fromRGB(190, 60, 65)
+
+        statusLabel.Text =
+            "OFF: iluminacion del juego"
+
+    end
+
+    updateSlider()
+
+end
+
+--========================================
+-- ACTIVAR / DESACTIVAR FULLBRIGHT
+--========================================
+
+local function setEnabled(value)
+
+    if enabled == value then
+        return
+    end
+
+    if value then
+
+        originalLighting =
+            saveOriginalLighting()
+
+        enabled = true
+
+        monitorLighting()
+
+        applyFullbright()
+
+    else
+
+        enabled = false
+
+        disconnectLighting()
+
+        restoreLighting()
+
+    end
+
+    refreshGUI()
+
+end
+
+--========================================
+-- CAMBIAR NIVEL DE BRILLO
+--========================================
+
+local function setBrightness(value)
+
+    brightnessLevel =
+        roundBrightness(value)
+
+    updateSlider()
+
+    refreshGUI()
+
+    if enabled then
+
+        applyFullbright()
+
+    end
+
+end
+
+--========================================
+-- CONTROL DEL SLIDER
+--========================================
+
+local sliderDragging = false
+
+local sliderTouch = nil
+
+local function updateFromPosition(x)
+
+    local width =
+        sliderTrack.AbsoluteSize.X
+
+    if width <= 0 then
+        return
+    end
+
+    local relativeX =
+        x - sliderTrack.AbsolutePosition.X
+
+    local percent = math.clamp(
+        relativeX / width,
+        0,
+        1
+    )
+
+    local newBrightness =
+        percent * MAX_BRIGHTNESS
+
+    setBrightness(newBrightness)
+
+end
+
+local function startSlider(input)
+
+    if input.UserInputType ==
+        Enum.UserInputType.MouseButton1
+        or input.UserInputType ==
+        Enum.UserInputType.Touch then
+
+        sliderDragging = true
+
+        sliderTouch =
+            input.UserInputType ==
+            Enum.UserInputType.Touch
+            and input
+            or nil
+
+        updateFromPosition(input.Position.X)
+
+    end
+
+end
+
+connect(sliderTrack.InputBegan, startSlider)
+
+connect(sliderKnob.InputBegan, startSlider)
+
+--========================================
+-- BOTON ON/OFF
+--========================================
+
+connect(toggleButton.Activated, function()
+
+    setEnabled(not enabled)
+
+end)
+
+--========================================
+-- MENU MOVIBLE
+--========================================
+
+local dragging = false
+
+local dragStart = nil
+
+local startPos = nil
+
+local activeTouch = nil
+
+connect(title.InputBegan, function(input)
+
+    if input.UserInputType ==
+        Enum.UserInputType.MouseButton1
+        or input.UserInputType ==
+        Enum.UserInputType.Touch then
+
+        dragging = true
+
+        dragStart = input.Position
+
+        startPos = frame.Position
+
+        activeTouch =
+            input.UserInputType ==
+            Enum.UserInputType.Touch
+            and input
+            or nil
+
+    end
+
+end)
+
+--========================================
+-- DETECTAR MOVIMIENTO
+--========================================
+
+connect(UIS.InputChanged, function(input)
+
+    -- SLIDER
+
+    if sliderDragging then
+
+        local mouse =
+            sliderTouch == nil
+            and input.UserInputType ==
+            Enum.UserInputType.MouseMovement
+
+        local touch =
+            sliderTouch ~= nil
+            and input == sliderTouch
+
+        if mouse or touch then
+
+            updateFromPosition(
+                input.Position.X
+            )
+
+        end
+
+        return
+    end
+
+    -- MENU
+
+    if not dragging then
+        return
+    end
+
+    local mouse =
+        activeTouch == nil
+        and input.UserInputType ==
+        Enum.UserInputType.MouseMovement
+
+    local touch =
+        activeTouch ~= nil
+        and input == activeTouch
+
+    if mouse or touch then
+
+        local delta =
+            input.Position - dragStart
+
+        frame.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+
+    end
+
+end)
+
+--========================================
+-- DETECTAR FINAL DEL MOVIMIENTO
+--========================================
+
+connect(UIS.InputEnded, function(input)
+
+    -- SLIDER
+
+    if sliderDragging then
+
+        if input.UserInputType ==
+            Enum.UserInputType.MouseButton1
+            and sliderTouch == nil then
+
+            sliderDragging = false
+
+        elseif input == sliderTouch then
+
+            sliderDragging = false
+
+            sliderTouch = nil
+
+        end
+
+    end
+
+    -- MENU
+
+    if dragging then
+
+        if input.UserInputType ==
+            Enum.UserInputType.MouseButton1
+            and activeTouch == nil then
+
+            dragging = false
+
+        elseif input == activeTouch then
+
+            dragging = false
+
+            activeTouch = nil
+
+        end
+
+    end
+
+end)
+
+--========================================
+-- CERRAR Y LIMPIAR
+--========================================
+
+local function stop()
+
+    if not running then
+        return
+    end
+
+    -- DESACTIVAR FULLBRIGHT
+    -- Y RESTAURAR ILUMINACION
+
+    setEnabled(false)
+
+    running = false
+
+    disconnectLighting()
+
+    for _, connection in ipairs(connections) do
+
+        if connection.Connected then
+            connection:Disconnect()
+        end
+
+    end
+
+    if gui.Parent then
+        gui:Destroy()
+    end
+
+    if _G.FullbrightMenuStop == stop then
+        _G.FullbrightMenuStop = nil
+    end
+
+    print("FULLBRIGHT V5 CERRADO")
+
+end
+
+_G.FullbrightMenuStop = stop
+
+connect(closeButton.Activated, stop)
+
+--========================================
+-- MANTENER FULLBRIGHT ACTIVO
+--========================================
+
+task.spawn(function()
+
+    while running do
+
+        if enabled then
+
+            applyFullbright()
+
+        end
+
+        task.wait(0.2)
+
+    end
+
+end)
+
+--========================================
+-- INICIAR
+--========================================
+
+refreshGUI()
+
+print("================================")
+print("FULLBRIGHT MENU V5 ACTIVADO")
+print("================================")
+print("BRIGHTNESS: 0 - 10")
+print("SLIDER: PASOS DE 0.1")
+print("ON/OFF")
+print("AUTO APPLY")
+print("RESTORE ORIGINAL LIGHTING")
+print("DRAGGABLE + CLOSE")
+print("================================")
