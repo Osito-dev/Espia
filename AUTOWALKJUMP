@@ -1,0 +1,672 @@
+--============================================================
+-- AUTO MOVEMENT
+--============================================================
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+if not player then
+    warn("AUTOMOVEMENT: se necesita un LocalScript en el cliente.")
+    return
+end
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Evita menús y conexiones duplicados al volver a ejecutar.
+if type(_G.AutoMovementStop) == "function" then
+    pcall(_G.AutoMovementStop)
+end
+local oldGui = playerGui:FindFirstChild("AutoMovementGUI")
+if oldGui then
+    oldGui:Destroy()
+end
+
+local WIDTH = 282
+local HEADER_HEIGHT = 39
+local BODY_HEIGHT = 91
+local FULL_HEIGHT = HEADER_HEIGHT + BODY_HEIGHT
+local WALK_BIND_NAME = "AutoMovementWalk_" .. tostring(player.UserId)
+local JUMP_BIND_NAME = "AutoMovementJump_" .. tostring(player.UserId)
+-- Aplicar AutoJump DESPUES de los controles predeterminados de Roblox.
+local JUMP_PRIORITY = Enum.RenderPriority.Character.Value + 2
+local JUMP_RETRY_SECONDS = 0.22
+
+local running = true
+local minimized = false
+local autoWalk = false
+local autoJump = false
+local humanoid = nil
+local characterGeneration = 0
+local jumpBound = false
+local walkBound = false
+local airConnection = nil
+local rootPart = nil
+local airDirection = Vector3.zero
+local lastAirRoot = nil
+local lastAirHorizontal = nil
+local jumpWasGrounded = false
+local lastJumpAttempt = -math.huge
+local listeners = {}
+
+local function connect(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(listeners, connection)
+    return connection
+end
+
+local function make(className, parent, props)
+    local instance = Instance.new(className)
+    for key, value in pairs(props) do
+        instance[key] = value
+    end
+    instance.Parent = parent
+    return instance
+end
+
+local function round(object, radius)
+    make("UICorner", object, {CornerRadius = UDim.new(0, radius)})
+end
+
+local function viewportSize()
+    local camera = workspace.CurrentCamera
+    return camera and camera.ViewportSize or Vector2.new(1280, 720)
+end
+
+--============================================================
+-- INTERFAZ: posicion anclada arriba a la izquierda.
+-- Cambiar la altura NO modifica Position: la cabecera queda fija.
+--============================================================
+local gui = make("ScreenGui", playerGui, {
+    Name = "AutoMovementGUI",
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    DisplayOrder = 10000,
+})
+
+local screen = viewportSize()
+local frame = make("Frame", gui, {
+    Name = "MainFrame",
+    AnchorPoint = Vector2.new(0, 0),
+    Position = UDim2.fromOffset(
+        math.max(0, math.floor((screen.X - WIDTH) / 2)),
+        math.max(0, math.floor((screen.Y - FULL_HEIGHT) * 0.32))
+    ),
+    Size = UDim2.fromOffset(WIDTH, FULL_HEIGHT),
+    BackgroundColor3 = Color3.fromRGB(26, 26, 32),
+    BorderSizePixel = 0,
+    Active = true,
+})
+round(frame, 10)
+make("UIStroke", frame, {
+    Color = Color3.fromRGB(69, 70, 81),
+    Thickness = 1,
+})
+
+local header = make("Frame", frame, {
+    Name = "Header",
+    Position = UDim2.fromOffset(0, 0),
+    Size = UDim2.fromOffset(WIDTH, HEADER_HEIGHT),
+    BackgroundColor3 = Color3.fromRGB(37, 38, 46),
+    BorderSizePixel = 0,
+    Active = true,
+    ZIndex = 2,
+})
+round(header, 10)
+
+local title = make("TextLabel", header, {
+    Size = UDim2.new(1, -89, 1, 0),
+    Position = UDim2.fromOffset(12, 0),
+    Text = "AUTO MOVEMENT",
+    TextColor3 = Color3.fromRGB(225, 233, 250),
+    BackgroundTransparency = 1,
+    Font = Enum.Font.GothamBold,
+    TextSize = 15,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Active = true,
+    ZIndex = 3,
+})
+
+local function button(parent, name, caption, position, size, color, textSize)
+    local b = make("TextButton", parent, {
+        Name = name,
+        Position = position,
+        Size = size,
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+        Text = caption,
+        Font = Enum.Font.GothamBold,
+        TextSize = textSize or 13,
+        TextColor3 = Color3.new(1, 1, 1),
+        AutoButtonColor = true,
+        ZIndex = 4,
+    })
+    round(b, 7)
+    return b
+end
+
+local minimizeButton = button(
+    header, "Minimize", "—",
+    UDim2.new(1, -71, 0, 5), UDim2.fromOffset(29, 28),
+    Color3.fromRGB(79, 84, 99), 18
+)
+local closeButton = button(
+    header, "Close", "X",
+    UDim2.new(1, -36, 0, 5), UDim2.fromOffset(29, 28),
+    Color3.fromRGB(185, 53, 65), 14
+)
+
+local body = make("Frame", frame, {
+    Name = "Body",
+    Position = UDim2.fromOffset(0, HEADER_HEIGHT),
+    Size = UDim2.fromOffset(WIDTH, BODY_HEIGHT),
+    BackgroundTransparency = 1,
+    Active = true,
+    ZIndex = 2,
+})
+
+local function row(name, label, y)
+    local background = make("Frame", body, {
+        Name = name .. "Row",
+        Position = UDim2.fromOffset(10, y),
+        Size = UDim2.new(1, -20, 0, 36),
+        BackgroundColor3 = Color3.fromRGB(41, 42, 50),
+        BorderSizePixel = 0,
+        Active = true,
+        ZIndex = 2,
+    })
+    round(background, 7)
+    local text = make("TextLabel", background, {
+        Position = UDim2.fromOffset(12, 0),
+        Size = UDim2.new(1, -98, 1, 0),
+        BackgroundTransparency = 1,
+        Text = label,
+        TextColor3 = Color3.fromRGB(240, 240, 246),
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Active = true,
+        ZIndex = 3,
+    })
+    local toggle = button(
+        background, name .. "Toggle", "OFF",
+        UDim2.new(1, -77, 0, 4), UDim2.fromOffset(69, 28),
+        Color3.fromRGB(179, 58, 66), 12
+    )
+    return toggle, background, text
+end
+
+local walkButton, walkRow, walkLabel = row("AutoWalk", "AutoWalk", 5)
+local jumpButton, jumpRow, jumpLabel = row("AutoJump", "AutoJump", 48)
+
+local function refreshButtons()
+    walkButton.Text = autoWalk and "ON" or "OFF"
+    walkButton.BackgroundColor3 = autoWalk
+        and Color3.fromRGB(43, 163, 92)
+        or Color3.fromRGB(179, 58, 66)
+    jumpButton.Text = autoJump and "ON" or "OFF"
+    jumpButton.BackgroundColor3 = autoJump
+        and Color3.fromRGB(43, 163, 92)
+        or Color3.fromRGB(179, 58, 66)
+end
+
+--============================================================
+-- PERSONAJE: los dos estados ON/OFF sobreviven al respawn.
+--============================================================
+local function bindCharacter(character)
+    characterGeneration = characterGeneration + 1
+    local myGeneration = characterGeneration
+    humanoid = nil
+    rootPart = nil
+    lastAirRoot = nil
+    lastAirHorizontal = nil
+    airDirection = Vector3.zero
+    jumpWasGrounded = false
+    lastJumpAttempt = -math.huge
+
+    local h = character:WaitForChild("Humanoid", 10)
+    if not running or player.Character ~= character
+        or myGeneration ~= characterGeneration or not h then
+        return
+    end
+    humanoid = h
+    rootPart = character:FindFirstChild("HumanoidRootPart")
+end
+
+connect(player.CharacterAdded, function(character)
+    task.spawn(bindCharacter, character)
+end)
+connect(player.CharacterRemoving, function(character)
+    if character == player.Character then
+        characterGeneration = characterGeneration + 1
+        humanoid = nil
+        rootPart = nil
+        lastAirRoot = nil
+        lastAirHorizontal = nil
+        airDirection = Vector3.zero
+        jumpWasGrounded = false
+    end
+end)
+
+--============================================================
+-- AUTOWALK
+-- La camara define "adelante". WASD tienen prioridad mientras
+-- se pulsan; al soltarlas vuelve a avanzar siguiendo la camara.
+-- Se ejecuta DESPUES de los controles normales del personaje.
+--============================================================
+local function isPressed(key)
+    return UserInputService:IsKeyDown(key)
+end
+
+local function manualAxes()
+    if UserInputService:GetFocusedTextBox() then
+        return 0, 0
+    end
+
+    local x = (isPressed(Enum.KeyCode.D) and 1 or 0)
+        - (isPressed(Enum.KeyCode.A) and 1 or 0)
+    local y = (isPressed(Enum.KeyCode.W) and 1 or 0)
+        - (isPressed(Enum.KeyCode.S) and 1 or 0)
+
+    -- Alternativa para mando, si está conectado.
+    if x == 0 and y == 0 and UserInputService.GamepadEnabled then
+        local ok, states = pcall(function()
+            return UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1)
+        end)
+        if ok then
+            for _, input in ipairs(states) do
+                if input.KeyCode == Enum.KeyCode.Thumbstick1 then
+                    if math.abs(input.Position.X) > 0.18 then
+                        x = input.Position.X
+                    end
+                    if math.abs(input.Position.Y) > 0.18 then
+                        y = input.Position.Y
+                    end
+                    break
+                end
+            end
+        end
+    end
+
+    return x, y
+end
+
+--============================================================
+-- MOVIMIENTO AEREO
+-- En modo vuelo/PlatformStand/Freefall, Humanoid:Move()
+-- puede no producir desplazamiento. Se conserva Move()
+-- para el suelo y se ajusta SOLO la velocidad X/Z en aire.
+-- No se altera la velocidad vertical: el controlador de vuelo
+-- puede seguir subiendo/bajando de forma independiente.
+--============================================================
+local function inAir(h)
+    if h.Sit then return false end
+    local state = h:GetState()
+    if state == Enum.HumanoidStateType.Swimming
+        or state == Enum.HumanoidStateType.Climbing
+        or state == Enum.HumanoidStateType.Seated then
+        return false
+    end
+    return h.PlatformStand
+        or state == Enum.HumanoidStateType.Flying
+        or state == Enum.HumanoidStateType.Physics
+        or h.FloorMaterial == Enum.Material.Air
+end
+
+local function doAutoWalk()
+    if not running or not autoWalk then return end
+    local h = humanoid
+    if not h or not h.Parent or h.Health <= 0 or h.Sit then
+        airDirection = Vector3.zero
+        return
+    end
+
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+
+    -- Proyectar la camara en el plano horizontal.
+    local look = camera.CFrame.LookVector
+    local forward = Vector3.new(look.X, 0, look.Z)
+    if forward.Magnitude < 0.001 then
+        local root = rootPart
+        if not root or not root.Parent then return end
+        local fallback = root.CFrame.LookVector
+        forward = Vector3.new(fallback.X, 0, fallback.Z)
+    end
+    if forward.Magnitude < 0.001 then return end
+    forward = forward.Unit
+    local right = forward:Cross(Vector3.yAxis)
+
+    local x, y = manualAxes()
+    local direction
+    if x == 0 and y == 0 then
+        direction = forward
+    else
+        direction = right * x + forward * y
+        if direction.Magnitude > 1 then
+            direction = direction.Unit
+        end
+    end
+
+    airDirection = direction
+    -- En modo normal sigue respetando la logica de la V2.
+    -- Aunque el vuelo use PlatformStand, algunos controladores
+    -- propios leen MoveDirection y aprovechan este movimiento.
+    h:Move(direction, false)
+end
+
+local function applyAirWalk()
+    if not running or not autoWalk then return end
+    local h = humanoid
+    local root = rootPart
+    if (not root or not root.Parent) and player.Character then
+        root = player.Character:FindFirstChild("HumanoidRootPart")
+        rootPart = root
+    end
+    if not h or not h.Parent or h.Health <= 0 or h.Sit
+        or not root or not root.Parent or root.Anchored then
+        return
+    end
+
+    if not inAir(h) then
+        -- En suelo Humanoid:Move controla normalmente el avance.
+        lastAirRoot = nil
+        lastAirHorizontal = nil
+        return
+    end
+
+    local direction = airDirection
+    if direction.Magnitude > 1 then
+        direction = direction.Unit
+    end
+    local speed = math.max(0, h.WalkSpeed)
+    local horizontal = direction * speed
+    local velocity = root.AssemblyLinearVelocity
+
+    -- La Y queda intacta; no alteramos el ascenso/descenso
+    -- del sistema de vuelo ni la trayectoria vertical del salto.
+    root.AssemblyLinearVelocity = Vector3.new(
+        horizontal.X, velocity.Y, horizontal.Z
+    )
+    lastAirRoot = root
+    lastAirHorizontal = horizontal
+end
+
+local function stopAutoWalkNow()
+    local h = humanoid
+    if h and h.Parent and h.Health > 0 then
+        h:Move(Vector3.zero, false)
+    end
+    airDirection = Vector3.zero
+
+    -- Evitar que el impulso horizontal automatico siga moviendo
+    -- al personaje al apagar. Solo se limpia si la velocidad
+    -- actual sigue siendo aproximadamente la que aplicamos.
+    local root = lastAirRoot
+    if root and root.Parent and not root.Anchored and lastAirHorizontal then
+        local velocity = root.AssemblyLinearVelocity
+        local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
+        local tolerance = math.max(2, lastAirHorizontal.Magnitude * 0.15)
+        if (horizontal - lastAirHorizontal).Magnitude <= tolerance then
+            root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
+        end
+    end
+    lastAirRoot = nil
+    lastAirHorizontal = nil
+end
+
+local function setAutoWalk(value)
+    if not running or autoWalk == value then return end
+    autoWalk = value
+
+    if autoWalk then
+        if not walkBound then
+            walkBound = true
+            RunService:BindToRenderStep(
+                WALK_BIND_NAME,
+                Enum.RenderPriority.Character.Value + 1,
+                doAutoWalk
+            )
+        end
+        if not airConnection then
+            -- Solo hay conexion Heartbeat mientras AutoWalk esta ON.
+            airConnection = RunService.Heartbeat:Connect(applyAirWalk)
+        end
+    else
+        if walkBound then
+            RunService:UnbindFromRenderStep(WALK_BIND_NAME)
+            walkBound = false
+        end
+        if airConnection then
+            airConnection:Disconnect()
+            airConnection = nil
+        end
+        stopAutoWalkNow()
+    end
+    refreshButtons()
+end
+
+--============================================================
+-- AUTOJUMP V2 (CORREGIDO)
+-- En V1 se asignaba Humanoid.Jump = true desde Heartbeat una
+-- sola vez al aterrizar. Los controles nativos pueden cancelar
+-- esa orden antes de que Roblox la aplique. En V2 se ejecuta
+-- DESPUES de los controles, en RenderStep, mientras esta en suelo.
+-- Ademas intenta ChangeState(Jumping) cuando se confirma suelo.
+-- No modifica JumpPower / JumpHeight / UseJumpPower.
+--============================================================
+local BLOCKED_JUMP_STATES = {
+    [Enum.HumanoidStateType.Dead] = true,
+    [Enum.HumanoidStateType.Jumping] = true,
+    [Enum.HumanoidStateType.Freefall] = true,
+    [Enum.HumanoidStateType.Climbing] = true,
+    [Enum.HumanoidStateType.Swimming] = true,
+    [Enum.HumanoidStateType.Seated] = true,
+    [Enum.HumanoidStateType.FallingDown] = true,
+    [Enum.HumanoidStateType.Ragdoll] = true,
+    [Enum.HumanoidStateType.Physics] = true,
+    [Enum.HumanoidStateType.GettingUp] = true,
+}
+
+local function doAutoJump()
+    if not running or not autoJump then return end
+
+    local h = humanoid
+    if not h or not h.Parent or h.Health <= 0 then return end
+    if h.Sit or h.PlatformStand then return end
+
+    local state = h:GetState()
+    local grounded = h.FloorMaterial ~= Enum.Material.Air
+        and not BLOCKED_JUMP_STATES[state]
+
+    if not grounded then
+        -- Rearmar el salto para el proximo aterrizaje; mientras
+        -- esta en el aire NO se solicitan saltos adicionales.
+        if jumpWasGrounded then
+            h.Jump = false
+        end
+        jumpWasGrounded = false
+        return
+    end
+
+    -- Respetar las restricciones y potencia configuradas por el juego.
+    if not h:GetStateEnabled(Enum.HumanoidStateType.Jumping) then
+        return
+    end
+    if (h.UseJumpPower and h.JumpPower <= 0)
+        or (not h.UseJumpPower and h.JumpHeight <= 0) then
+        return
+    end
+
+    -- Cada frame en el suelo, DESPUES del ControlModule.
+    h.Jump = true
+
+    local now = os.clock()
+    if not jumpWasGrounded
+        or now - lastJumpAttempt >= JUMP_RETRY_SECONDS then
+        lastJumpAttempt = now
+        -- Cambio de estado solo cuando hay suelo; se limita
+        -- a un intento por aterrizaje, con reintento espaciado
+        -- si el juego ignora la primera solicitud.
+        h:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+    jumpWasGrounded = true
+end
+
+local function setAutoJump(value)
+    if not running or autoJump == value then return end
+    autoJump = value
+
+    if autoJump then
+        jumpWasGrounded = false
+        lastJumpAttempt = -math.huge
+        if not jumpBound then
+            jumpBound = true
+            RunService:BindToRenderStep(
+                JUMP_BIND_NAME,
+                JUMP_PRIORITY,
+                doAutoJump
+            )
+        end
+    else
+        if jumpBound then
+            RunService:UnbindFromRenderStep(JUMP_BIND_NAME)
+            jumpBound = false
+        end
+        jumpWasGrounded = false
+        local h = humanoid
+        if h and h.Parent then
+            h.Jump = false
+        end
+    end
+    refreshButtons()
+end
+
+connect(walkButton.Activated, function()
+    setAutoWalk(not autoWalk)
+end)
+connect(jumpButton.Activated, function()
+    setAutoJump(not autoJump)
+end)
+
+--============================================================
+-- MINIMIZAR / RESTAURAR: solo cambia la altura, nunca Position.
+--============================================================
+local function toggleMinimize()
+    if not running then return end
+    minimized = not minimized
+    body.Visible = not minimized
+    frame.Size = UDim2.fromOffset(
+        WIDTH,
+        minimized and HEADER_HEIGHT or FULL_HEIGHT
+    )
+    minimizeButton.Text = minimized and "+" or "—"
+end
+connect(minimizeButton.Activated, toggleMinimize)
+
+--============================================================
+-- ARRASTRE (cabecera y zonas sin botones), sin cambiar AnchorPoint.
+--============================================================
+local dragging = false
+local dragOrigin = nil
+local frameOrigin = nil
+local touchInput = nil
+
+local function beginDrag(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragOrigin = input.Position
+        frameOrigin = frame.Position
+        touchInput = input.UserInputType == Enum.UserInputType.Touch
+            and input or nil
+    end
+end
+
+for _, draggable in ipairs({header, title, body, walkRow, walkLabel, jumpRow, jumpLabel}) do
+    connect(draggable.InputBegan, beginDrag)
+end
+
+local function clampPosition(x, y)
+    local v = viewportSize()
+    return math.clamp(x, 0, math.max(0, v.X - WIDTH)),
+           math.clamp(y, 0, math.max(0, v.Y - FULL_HEIGHT))
+end
+
+connect(UserInputService.InputChanged, function(input)
+    if not dragging then return end
+    local isMouse = touchInput == nil
+        and input.UserInputType == Enum.UserInputType.MouseMovement
+    local isTouch = touchInput ~= nil and input == touchInput
+    if not isMouse and not isTouch then return end
+
+    local delta = input.Position - dragOrigin
+    local x, y = clampPosition(
+        frameOrigin.X.Offset + delta.X,
+        frameOrigin.Y.Offset + delta.Y
+    )
+    frame.Position = UDim2.fromOffset(x, y)
+end)
+
+connect(UserInputService.InputEnded, function(input)
+    if input == touchInput
+        or (touchInput == nil
+            and input.UserInputType == Enum.UserInputType.MouseButton1) then
+        dragging = false
+        touchInput = nil
+    end
+end)
+
+--============================================================
+-- CIERRE: desactivar ambos, soltar movimiento y desconectar todo.
+--============================================================
+local function stop()
+    if not running then return end
+
+    setAutoWalk(false)
+    setAutoJump(false)
+    running = false
+    characterGeneration = characterGeneration + 1
+    humanoid = nil
+    rootPart = nil
+
+    -- Protección si en algún escenario quedó el binding registrado.
+    if walkBound then
+        RunService:UnbindFromRenderStep(WALK_BIND_NAME)
+        walkBound = false
+    end
+    if jumpBound then
+        RunService:UnbindFromRenderStep(JUMP_BIND_NAME)
+        jumpBound = false
+    end
+    if airConnection then
+        airConnection:Disconnect()
+        airConnection = nil
+    end
+
+    for _, connection in ipairs(listeners) do
+        if connection.Connected then
+            connection:Disconnect()
+        end
+    end
+    table.clear(listeners)
+
+    if gui.Parent then
+        gui:Destroy()
+    end
+    if _G.AutoMovementStop == stop then
+        _G.AutoMovementStop = nil
+    end
+end
+
+_G.AutoMovementStop = stop
+connect(closeButton.Activated, stop)
+
+--============================================================
+-- ARRANQUE
+--============================================================
+if player.Character then
+    task.spawn(bindCharacter, player.Character)
+end
+refreshButtons()
+print("AUTOMOVEMENT V3 cargado: AutoWalk en suelo/aire + AutoJump V2.")
